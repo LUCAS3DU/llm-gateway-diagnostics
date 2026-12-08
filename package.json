@@ -1,7 +1,7 @@
 {
   "name": "llm-gateway-diagnostics",
-  "version": "0.1.0",
-  "description": "CLI foundation for diagnosing LLM gateways: provider registry, configuration validation and credential-safe output.",
+  "version": "0.2.0",
+  "description": "CLI to diagnose LLM gateways: configuration validation, HTTP error diagnosis, timeouts and latency, with credential-safe output.",
   "private": true,
   "license": "MIT",
   "author": "Lucas Eduardo",

@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { runCli, type CliDependencies } from '../src/cli.js';
 import { createDefaultProviderRegistry } from '../src/providers/index.js';
+import { respond, startFakeGateway } from './helpers/server.js';
 
 function setup(env: NodeJS.ProcessEnv = {}, overrides: Partial<CliDependencies> = {}) {
   const output = { out: '', err: '' };
@@ -79,5 +80,43 @@ describe('runCli', () => {
     const { deps, output } = setup();
     expect(await runCli(['config:check', '--provider', 'missing'], deps)).toBe(1);
     expect(output.err).toBe('Unknown provider: missing\n');
+  });
+});
+
+describe('runCli diagnose', () => {
+  async function diagnose(status: number, extra: string[] = []) {
+    const gateway = await startFakeGateway(respond(status));
+    const { deps, output } = setup({
+      OPENAI_COMPATIBLE_BASE_URL: gateway.baseUrl,
+      OPENAI_COMPATIBLE_API_KEY: 'sk-test-secret',
+    });
+    try {
+      const code = await runCli(['diagnose', '--provider', 'openai-compatible', ...extra], deps);
+      return { code, output, requests: gateway.requests.length, origin: new URL(gateway.baseUrl).origin };
+    } finally {
+      await gateway.close();
+    }
+  }
+
+  it('prints target, result and latency and exits 0', async () => {
+    const { code, output, origin } = await diagnose(200);
+    expect(code).toBe(0);
+    expect(output.out).toContain(`Target: GET ${origin} (models endpoint)`);
+    expect(output.out).toMatch(/Result: ok\nHTTP status: 200\nLatency: \d+ ms\n/);
+    expect(output.out + output.err).not.toContain('sk-test-secret');
+  });
+
+  it('exits 1 on an HTTP error', async () => {
+    const { code, output } = await diagnose(401);
+    expect(code).toBe(1);
+    expect(output.out).toContain('Result: authentication');
+    expect(output.out + output.err).not.toContain('sk-test-secret');
+  });
+
+  it.each(['0', '-5', '1.5', 'abc', '600001'])('rejects --timeout %s before sending anything', async (value) => {
+    const { code, output, requests } = await diagnose(200, [`--timeout=${value}`]);
+    expect(code).toBe(1);
+    expect(output.err).toContain('--timeout');
+    expect(requests).toBe(0);
   });
 });
