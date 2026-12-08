@@ -87,11 +87,11 @@ describe('probeGateway', () => {
     expect(result.detail).toContain('100 ms');
   });
 
-  it('reports a refused connection as a network error', async () => {
+  it('reports a refused connection', async () => {
     const config = await start(respond(200));
     await gateway!.close();
     const result = await probeGateway(config);
-    expect(result.category).toBe('network');
+    expect(result.category).toBe('connection-refused');
     expect(result.detail).toContain('ECONNREFUSED');
   });
 

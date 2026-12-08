@@ -1,10 +1,18 @@
 import { Command, CommanderError, InvalidArgumentError } from 'commander';
 import { resolveProviderConfig } from './config/index.js';
-import { DEFAULT_TIMEOUT_MS, probeGateway } from './diagnostics/index.js';
+import {
+  DEFAULT_MAX_TOKENS,
+  DEFAULT_TIMEOUT_MS,
+  isLoopback,
+  measureStream,
+  probeGateway,
+  runSeries,
+} from './diagnostics/index.js';
 import type { ProviderRegistry } from './providers/index.js';
+import { formatReport } from './report.js';
 import { redactError, redactText } from './security/index.js';
 
-export const VERSION = '0.2.0';
+export const VERSION = '0.3.0';
 
 export interface CliDependencies {
   readonly registry: ProviderRegistry;
@@ -24,10 +32,12 @@ function collectSecrets({ env, registry }: CliDependencies): string[] {
   );
 }
 
-function parseTimeout(value: string): number {
-  const ms = /^\d+$/.test(value) ? Number(value) : 0;
-  if (ms < 1 || ms > 600_000) throw new InvalidArgumentError('Use a whole number from 1 to 600000.');
-  return ms;
+function integerUpTo(max: number): (value: string) => number {
+  return (value) => {
+    const parsed = /^\d+$/.test(value) ? Number(value) : 0;
+    if (parsed < 1 || parsed > max) throw new InvalidArgumentError(`Use a whole number from 1 to ${max}.`);
+    return parsed;
+  };
 }
 
 function createProgram(deps: CliDependencies, setExitCode: (code: number) => void): Command {
@@ -61,27 +71,60 @@ function createProgram(deps: CliDependencies, setExitCode: (code: number) => voi
       deps.writeOut(`Configuration valid for ${config.providerId}.\n`);
     });
 
-  program
-    .command('diagnose')
-    .description('Send one GET request to the models endpoint and report status and latency')
-    .requiredOption('--provider <id>', 'provider id, as shown by "providers"')
-    .option('--timeout <ms>', 'request timeout in milliseconds', parseTimeout, DEFAULT_TIMEOUT_MS)
-    .action(async ({ provider, timeout }: { provider: string; timeout: number }) => {
-      deps.loadEnvironment(deps.env);
-      const config = resolveProviderConfig(deps.registry.get(provider), deps.env);
+  function resolve(provider: string) {
+    deps.loadEnvironment(deps.env);
+    return resolveProviderConfig(deps.registry.get(provider), deps.env);
+  }
+
+  function requestCommand(name: string, description: string): Command {
+    return program
+      .command(name)
+      .description(description)
+      .requiredOption('--provider <id>', 'provider id, as shown by "providers"')
+      .option('--count <n>', 'number of sequential requests (max 100)', integerUpTo(100), 1)
+      .option('--timeout <ms>', 'timeout per request in milliseconds', integerUpTo(600_000), DEFAULT_TIMEOUT_MS);
+  }
+
+  requestCommand('diagnose', 'GET the models endpoint and report status and latency').action(
+    async ({ provider, count, timeout }: { provider: string; count: number; timeout: number }) => {
+      const config = resolve(provider);
       // Shown before sending so the user can see where the key is going.
       deps.writeOut(`Target: GET ${new URL(config.baseUrl).origin} (models endpoint)\n`);
+      const results = await runSeries(count, () => probeGateway(config, { timeoutMs: timeout }));
+      deps.writeOut(formatReport(results, count, 'probe'));
+      if (results.some((result) => result.category !== 'ok')) setExitCode(1);
+    },
+  );
 
-      const result = await probeGateway(config, { timeoutMs: timeout });
-      const lines = [
-        `Result: ${result.category}`,
-        ...(result.status === undefined ? [] : [`HTTP status: ${result.status}`]),
-        ...(result.latencyMs === undefined ? [] : [`Latency: ${result.latencyMs} ms`]),
-        `Detail: ${result.detail}`,
-      ];
-      deps.writeOut(`${lines.join('\n')}\n`);
-      if (result.category !== 'ok') setExitCode(1);
-    });
+  requestCommand('ttft', 'Stream a short chat completion and measure time to first token (runs a model)')
+    .requiredOption('--model <name>', 'model to run')
+    .option('--max-tokens <n>', 'output limit per request', integerUpTo(1000), DEFAULT_MAX_TOKENS)
+    .option('--allow-billable', 'allow a non-localhost target, where requests may be charged', false)
+    .action(
+      async (options: {
+        provider: string;
+        count: number;
+        timeout: number;
+        model: string;
+        maxTokens: number;
+        allowBillable: boolean;
+      }) => {
+        const config = resolve(options.provider);
+        const { origin, hostname } = new URL(config.baseUrl);
+        if (!options.allowBillable && !isLoopback(hostname)) {
+          throw new Error(
+            'Not sent: ttft runs a model and this target is not localhost, so it may be charged. ' +
+              'Pass --allow-billable to accept that.',
+          );
+        }
+        deps.writeOut(`Target: POST ${origin} (chat completions, streaming)\n`);
+        const results = await runSeries(options.count, () =>
+          measureStream(config, { model: options.model, maxTokens: options.maxTokens, timeoutMs: options.timeout }),
+        );
+        deps.writeOut(formatReport(results, options.count, 'stream'));
+        if (results.some((result) => result.category !== 'ok')) setExitCode(1);
+      },
+    );
 
   return program;
 }

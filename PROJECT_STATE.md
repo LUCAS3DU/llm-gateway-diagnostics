@@ -1,8 +1,8 @@
 # Project State: LLM Gateway Diagnostics
 
 ## Status
-- **Phase:** Sprint 2 - Motor de diagnóstico (Parcial)
-- **Current Goal:** Medições repetidas (percentis, taxas de sucesso) e TTFT.
+- **Phase:** Sprint 2 - Motor de diagnóstico (Concluída, validada só com servidor simulado)
+- **Current Goal:** Planejar a Sprint 3 (comparação de modelos e exportação de relatórios).
 
 ## Progress Tracking
 
@@ -13,11 +13,11 @@
 
 ### Sprint 2: Motor de diagnóstico
 - [ ] Implementar DiagnosticEngine e GatewayProvider.
-- [x] Suportar OmniRoute, OpenRouter e APIs OpenAI-compatible.
-- [ ] Medir latência, TTFT, P50, P95 e P99. (feito: latência de uma requisição)
-- [ ] Calcular taxas de sucesso e falha.
+- [x] Suportar OpenRouter e APIs OpenAI-compatible (preset omniroute mantido por compatibilidade).
+- [x] Medir latência, TTFT, P50, P95 e P99.
+- [x] Calcular taxas de sucesso e falha.
 - [x] Diagnosticar erros HTTP.
-- [ ] Implementar timeout e controle de requisições. (feito: timeout)
+- [x] Implementar timeout e controle de requisições. (sequencial, máximo 100, parada antecipada; sem concorrência)
 
 ### Sprint 3: Benchmark e relatórios
 - [ ] Comparar modelos e endpoints.
@@ -39,6 +39,12 @@
 - [ ] GitHub Actions.
 - [ ] Preparação para npm.
 
+## Mudança de planejamento (2026-12-08)
+- O OmniRoute deixou de ser usado e não é alvo de teste. O preset permanece no código apenas por compatibilidade.
+- A assinatura do Claude usada no VS Code não faz parte do projeto: a ferramenta não a utiliza e não há adaptador para a API Messages da Anthropic.
+- Testes com provedores reais são opcionais e não podem gerar cobrança; a suíte usa servidor local simulado.
+- ttft exige --allow-billable fora de loopback.
+
 ## Technical Decisions
 - **Language:** TypeScript (strict mode).
 - **Test Runner:** Vitest.
@@ -52,6 +58,7 @@
 - Segredos que se sobrepõem apenas parcialmente podem deixar fragmento.
 - CI cobre Linux e Windows com Node 22 e 24; macOS não é testado.
 - "ok" no diagnose não comprova que a chave é aceita.
+- ttft usa max_tokens, que alguns modelos rejeitam; proxy local pode repassar a modelo pago.
 - Nenhum gateway real foi testado, apenas servidor local simulado.
 - Chave sobre http só é permitida para loopback; gateways em rede local precisam de https.
 
@@ -64,3 +71,4 @@
 ## Test Results Summary
 - 2026-12-08: lint sem avisos, typecheck e build sem erros, 36 testes aprovados (5 arquivos), npm audit sem vulnerabilidades conhecidas.
 - 2026-12-08 (Sprint 2): 65 testes aprovados (6 arquivos), com servidor HTTP local simulado.
+- 2026-12-08 (Sprint 2 completa): 108 testes aprovados (9 arquivos).

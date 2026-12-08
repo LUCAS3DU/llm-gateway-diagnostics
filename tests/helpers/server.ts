@@ -35,3 +35,21 @@ export function respond(status: number, headers: Record<string, string> = {}, bo
     response.end(body);
   };
 }
+
+/** Streams raw chunks as server-sent events, pausing `delayMs` before each one. */
+export function stream(chunks: readonly string[], { delayMs = 0, end = true } = {}) {
+  return (_request: IncomingMessage, response: ServerResponse): void => {
+    response.writeHead(200, { 'content-type': 'text/event-stream; charset=utf-8' });
+    response.flushHeaders();
+    void (async () => {
+      for (const chunk of chunks) {
+        await new Promise((resolve) => setTimeout(resolve, delayMs));
+        response.write(chunk);
+      }
+      if (end) response.end();
+    })();
+  };
+}
+
+export const delta = (value: object, finishReason: string | null = null): string =>
+  `data: ${JSON.stringify({ choices: [{ delta: value, finish_reason: finishReason }] })}\n\n`;
