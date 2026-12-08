@@ -1,0 +1,28 @@
+# Credenciais e ambiente
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+.npmrc
+
+# Dependências e saídas de build
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+
+# Logs e temporários
+logs/
+*.log
+*.tmp
+
+# Ferramentas locais
+.superpowers/
+.claude/settings.local.json
+
+# Sistema e editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
